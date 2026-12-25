@@ -1,0 +1,6 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pub quiz</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<header><div class="wrap"><h1>Pub quiz</h1><p>Write a round, then see it on the big screen.</p></div></header>
+<main class="wrap"><section><h2>Add questions</h2>
+<form id="f" class="row"><label>Quiz code<input id="code" required autocomplete="off" autocapitalize="none"></label><button style="align-self:end">Open quiz</button></form></section>
+<section><h2>Host a quiz</h2><p>Create quizzes, order the rounds and present them.</p><a class="btn" href="/host">Go to host page</a></section></main>
+<script>document.getElementById('f').onsubmit=e=>{e.preventDefault();location.href='/q/'+encodeURIComponent(document.getElementById('code').value.trim().toLowerCase())}</script></body></html>

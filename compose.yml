@@ -1,0 +1,10 @@
+services:
+  quiz:
+    build: .
+    restart: unless-stopped
+    environment:
+      HOST_KEY: ${HOST_KEY:?set HOST_KEY in .env}
+    volumes: [quiz-data:/data]
+    ports: ["127.0.0.1:8000:8000"]
+volumes:
+  quiz-data:

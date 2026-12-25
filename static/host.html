@@ -1,0 +1,77 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Host a pub quiz</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<header><div class="wrap"><h1 id="title">Host a quiz</h1><p id="sub"></p></div></header>
+<main class="wrap" id="main"></main>
+<script type="module">
+import {h, $, api, say, questionEditor} from '/static/lib.js';
+const main = $('main');
+let quiz = null;
+const btn = (text, onclick, cls = 'plain', more = {}) => h('button', {type: 'button', class: cls, onclick: run(onclick), ...more}, text);
+const run = f => async e => { try { await f(e); } catch (err) { if (err.status === 401) login(); else alert(err.message); } };
+const form = (label, button, f, value = '') => { const i = h('input', {required: true, maxLength: 100, value});
+  return h('form', {class: 'row', onsubmit: run(async e => { e.preventDefault(); await f(i.value.trim()); })}, h('label', {}, label, i), h('button', {style: 'align-self:end'}, button)); };
+
+function login() {
+  $('title').textContent = 'Host a quiz'; $('sub').textContent = '';
+  const key = h('input', {type: 'password', required: true, autocomplete: 'current-password'}), msg = h('p', {class: 'msg', role: 'status'});
+  main.replaceChildren(h('section', {}, h('form', {class: 'row', onsubmit: async e => { e.preventDefault();
+    try { await api('POST', '/api/host/login', {key: key.value}); await route(); } catch (err) { say(msg, err.message, true); } }},
+    h('label', {}, 'Host key', key), h('button', {style: 'align-self:end'}, 'Log in')), msg));
+}
+async function home() {
+  const all = await api('GET', '/api/host/quizzes');
+  $('title').textContent = 'Your quizzes'; $('sub').textContent = '';
+  main.replaceChildren(h('section', {}, h('h2', {}, 'New quiz'), form('Title', 'Create', async title => { location.hash = (await api('POST', '/api/host/quizzes', {title})).id; })),
+    h('section', {}, h('h2', {}, 'Quizzes'), all.length ? all.map(z => h('div', {class: 'q row'}, h('a', {href: '#' + z.id, style: 'flex:1;font-weight:700'}, z.title),
+      h('span', {class: 'meta'}, `${z.questions} questions, ${z.open ? 'open' : 'closed'}`))) : h('p', {}, 'None yet. Create one above.')),
+    h('div', {}, btn('Log out', async () => { await api('POST', '/api/host/logout'); login(); })));
+}
+const reload = async () => { quiz = await api('GET', '/api/host/quizzes/' + quiz.id); draw(); };
+const swap = (list, i, d) => { const ids = list.map(x => x.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; return ids; };
+
+function draw() {
+  const link = `${location.origin}/q/${quiz.code}`, base = '/api/host/quizzes/' + quiz.id;
+  $('title').textContent = document.title = quiz.title;
+  $('sub').replaceChildren(h('a', {href: '#'}, 'All quizzes'));
+  main.replaceChildren(
+    h('section', {}, h('h2', {}, 'Invite question writers'), h('p', {}, 'Anyone with this link can add questions. They cannot see questions by others.'),
+      h('pre', {}, h('code', {}, link)),
+      h('div', {class: 'row'}, btn('Copy link', async e => { await navigator.clipboard.writeText(link); e.target.textContent = 'Copied'; }, ''),
+        btn(quiz.open ? 'Close for new questions' : 'Reopen for new questions', async () => { await api('PATCH', base, {open: !quiz.open}); await reload(); }),
+        btn('Rename quiz', async () => { const title = prompt('Quiz title', quiz.title)?.trim(); if (title) { await api('PATCH', base, {title}); await reload(); } }),
+        btn('Delete quiz', async () => { if (confirm(`Delete “${quiz.title}” and all its questions? This cannot be undone.`)) { await api('DELETE', base); location.hash = ''; } }, 'danger'))),
+    ...quiz.rounds.map((r, i) => round(r, i, base)),
+    h('section', {}, form('New round', 'Add round', async title => { await api('POST', base + '/rounds', {title}); await reload(); })));
+}
+function round(r, i, base) {
+  const url = '/api/host/rounds/' + r.id;
+  return h('section', {}, h('div', {class: 'row', style: 'margin-bottom:12px'}, h('h2', {style: 'flex:1 1 220px;overflow-wrap:anywhere'}, `${i + 1}. ${r.title}`),
+      r.questions.length > 0 && h('a', {class: 'btn', href: `/present/${quiz.id}/${r.id}`, target: '_blank'}, 'Present')),
+    h('div', {class: 'row'}, btn('Move up', async () => { await api('PUT', base + '/order', {ids: swap(quiz.rounds, i, -1)}); await reload(); }, 'plain', {disabled: i === 0}),
+      btn('Move down', async () => { await api('PUT', base + '/order', {ids: swap(quiz.rounds, i, 1)}); await reload(); }, 'plain', {disabled: i === quiz.rounds.length - 1}),
+      btn('Rename', async () => { const title = prompt('Round title', r.title)?.trim(); if (title) { await api('PATCH', url, {title}); await reload(); } }),
+      btn('Delete round', async () => { if (confirm(`Delete “${r.title}” and its ${r.questions.length} questions? This cannot be undone.`)) { await api('DELETE', url); await reload(); } }, 'danger')),
+    h('details', {open: opened.has(r.id), ontoggle: e => opened[e.target.open ? 'add' : 'delete'](r.id), style: 'margin-top:12px'},
+      h('summary', {}, `${r.questions.length} questions (shows answers)`), r.questions.map((q, n) => question(r, q, n))));
+}
+const opened = new Set();
+function question(r, q, n) {
+  const order = (rid, ids) => api('PUT', `/api/host/rounds/${rid}/order`, {ids});
+  const box = h('div', {class: 'q'}, h('p', {}, h('strong', {}, `${n + 1}. ${q.question}`)), q.image && h('img', {src: q.image, alt: ''}),
+    q.options.length > 0 && h('p', {}, q.options.join(' / ')), h('p', {}, 'Answer: ' + q.answer), q.note && h('p', {class: 'meta'}, q.note), q.author && h('p', {class: 'meta'}, 'By ' + q.author),
+    h('div', {class: 'row'}, btn('Up', async () => { await order(r.id, swap(r.questions, n, -1)); await reload(); }, 'plain', {disabled: n === 0}),
+      btn('Down', async () => { await order(r.id, swap(r.questions, n, 1)); await reload(); }, 'plain', {disabled: n === r.questions.length - 1}),
+      btn('Edit', () => box.replaceChildren(questionEditor(q, async p => { await api('PATCH', '/api/questions/' + q.id, p); await reload(); }, draw))),
+      quiz.rounds.length > 1 && h('select', {'aria-label': 'Move to another round', style: 'width:auto;margin:0;max-width:200px', onchange: run(async e => {
+        const to = quiz.rounds.find(x => x.id === +e.target.value); await order(to.id, [...to.questions.map(x => x.id), q.id]); await reload(); })},
+        h('option', {value: ''}, 'Move to…'), quiz.rounds.filter(x => x !== r).map(x => h('option', {value: x.id}, x.title))),
+      btn('Delete', async () => { if (confirm('Delete this question?')) { await api('DELETE', '/api/questions/' + q.id); await reload(); } }, 'danger')));
+  return box;
+}
+async function route() {
+  const id = +location.hash.slice(1);
+  if (!id) return home();
+  quiz = await api('GET', '/api/host/quizzes/' + id); draw();
+}
+const go = run(route);
+addEventListener('hashchange', go); go();
+</script></body></html>

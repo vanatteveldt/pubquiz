@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Quiz round</title>
+<style>
+@font-face{font-family:Slab;src:url(/static/slab.woff2) format("woff2")}
+*{box-sizing:border-box;min-width:0;min-height:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:#0c4742;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:1fr auto;cursor:default}
+body.reveal{background:#f4ae2c;color:#241700}body.cover{background:#07322f}
+#fit{padding:4vh 5vw 2vh;overflow:hidden}
+#slide{height:100%;font-size:var(--s,6vh);line-height:1.22;display:flex;flex-direction:column;justify-content:center;gap:.6em;overflow-wrap:anywhere}
+h1,.a,.n{font-family:Slab,Rockwell,Georgia,serif;font-weight:400;margin:0;line-height:1.1}
+#slide>*,.all>li{flex-shrink:0;min-height:auto}
+h1{font-size:1.9em}.n{font-size:1.15em;color:#f4ae2c}.reveal .n{color:inherit}
+p,ol{margin:0;white-space:pre-wrap}.a{font-size:1.5em}.small{font-size:.62em}
+.cols{display:flex;gap:4vw;align-items:center;flex:0 0 auto}.cols>div{flex:1 1 50%;display:grid;gap:.6em}
+.cols img{flex:0 1 46%;max-width:46%;max-height:66vh;object-fit:contain;border-radius:8px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9em,100%),1fr));gap:.35em 1em;list-style:none;padding:0;font-size:.85em}
+.opts li{display:flex;gap:.5em}.opts b{font-family:Slab,serif;font-weight:400;color:#f4ae2c}.reveal .opts b{color:inherit}
+.reveal .opts li{opacity:.55}.reveal .opts .right{opacity:1;font-weight:700;text-decoration:underline;text-underline-offset:.15em}
+.all{font-size:.62em;padding-left:1.8em;display:grid;gap:.45em}
+footer{display:flex;gap:8px;align-items:center;padding:0 5vw 2vh;font-size:max(14px,2.2vh)}footer span{flex:1}
+footer button{font:inherit;color:inherit;background:none;border:2px solid;border-radius:6px;min-height:44px;padding:0 16px;cursor:pointer}
+body.quiet footer button{opacity:0}body.quiet{cursor:none}footer button:focus-visible{opacity:1!important;outline:3px solid #fff}
+</style></head><body><div id="fit"><div id="slide">Loading…</div></div>
+<footer><span id="where"></span><button id="prev">Back</button><button id="next">Next</button><button id="full">Full screen</button></footer>
+<script type="module">
+import {h, $, api} from '/static/lib.js';
+const [, , quizId, roundId] = location.pathname.split('/');
+let slides = [], at = 0, name = '';
+
+const options = (q, reveal) => q.options.length ? h('ol', {class: 'opts'}, q.options.map((o, i) =>
+  h('li', {class: reveal && o.trim().toLowerCase() === q.answer.trim().toLowerCase() ? 'right' : ''}, h('b', {}, 'ABCDEF'[i]), h('span', {}, o)))) : null;
+const body = (q, ...kids) => h('div', {class: 'cols'}, h('div', {}, ...kids.filter(Boolean)), q.image ? h('img', {src: q.image, alt: ''}) : null);
+
+function build(round, number) {
+  const qs = round.questions, cover = (big, small) => ({cls: 'cover', make: () => [h('p', {class: 'n'}, small), h('h1', {}, big)]});
+  const recap = [];  // 5 questions per overview slide stays readable from the back
+  for (let i = 0; i < qs.length; i += 5) recap.push({make: () => [h('p', {class: 'n'}, 'Once more'), h('ol', {class: 'all', start: i + 1}, qs.slice(i, i + 5).map(q =>
+    h('li', {}, q.question + (q.options.length ? '  (' + q.options.map((o, j) => 'ABCDEF'[j] + ' ' + o).join(', ') + ')' : ''))))]});
+  return [cover(round.title, `Round ${number}`),
+    ...qs.map((q, i) => ({make: () => [h('p', {class: 'n'}, `Question ${i + 1}`), body(q, h('p', {}, q.question), options(q))]})),
+    ...recap, cover('Swap your answer sheets', 'Pens down'),
+    ...qs.flatMap((q, i) => [
+      {make: () => [h('p', {class: 'n'}, `Answer ${i + 1}`), body(q, h('p', {}, q.question), options(q))]},
+      {cls: 'reveal', make: () => [h('p', {class: 'n'}, `Answer ${i + 1}`), body(q, h('p', {class: 'small'}, q.question), options(q, true), h('p', {class: 'a'}, q.answer), q.note && h('p', {class: 'small'}, q.note))]}]),
+    cover('That was ' + round.title, 'Count your points')];
+}
+function fit() {  // largest text that fits the screen
+  const s = $('slide'), over = () => s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1;
+  let lo = 1.5, hi = 8.5;
+  for (let i = 0; i < 8; i++) { const mid = (lo + hi) / 2; s.style.setProperty('--s', mid + 'vh'); if (over()) hi = mid; else lo = mid; }
+  s.style.setProperty('--s', lo + 'vh');
+}
+function show(n) {
+  if (!slides.length) return;
+  at = Math.max(0, Math.min(slides.length - 1, n));
+  document.body.classList.remove('reveal', 'cover');
+  if (slides[at].cls) document.body.classList.add(slides[at].cls);
+  $('slide').replaceChildren(...slides[at].make());
+  $('slide').querySelectorAll('img').forEach(i => i.onload = fit);
+  $('where').textContent = `${name}, ${at + 1} of ${slides.length}`;
+  $('prev').disabled = at === 0; $('next').disabled = at === slides.length - 1;
+  history.replaceState(null, '', '#' + (at + 1));
+  fit();
+}
+const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
+const move = d => show(at + d);
+$('prev').onclick = () => move(-1); $('next').onclick = () => move(1); $('full').onclick = full;
+$('fit').onclick = () => move(1);
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const act = {ArrowRight: () => move(1), PageDown: () => move(1), ' ': () => move(1), Enter: () => move(1), ArrowLeft: () => move(-1), PageUp: () => move(-1), Backspace: () => move(-1), Home: () => show(0), f: full}[e.key];
+  if (!act || (e.target.tagName === 'BUTTON' && [' ', 'Enter'].includes(e.key))) return;
+  e.preventDefault(); act();
+});
+addEventListener('resize', () => slides.length && fit());
+let timer; const wake = () => { document.body.classList.remove('quiet'); clearTimeout(timer); timer = setTimeout(() => document.body.classList.add('quiet'), 2500); };
+addEventListener('pointermove', wake); wake();
+try {
+  const quiz = await api('GET', '/api/host/quizzes/' + quizId), i = quiz.rounds.findIndex(r => r.id === +roundId);
+  if (i < 0) throw new Error('This round no longer exists');
+  name = document.title = quiz.rounds[i].title;
+  slides = build(quiz.rounds[i], i + 1);
+  await document.fonts.load('20px Slab').catch(() => {});
+  show((+location.hash.slice(1) || 1) - 1);
+} catch (e) { $('slide').replaceChildren(h('h1', {}, e.status === 401 ? 'Log in on the host page first' : e.message)); }
+</script></body></html>

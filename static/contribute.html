@@ -1,0 +1,87 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Add quiz questions</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<header><div class="wrap"><h1 id="title">Loading quiz…</h1><p id="sub"></p></div></header>
+<main class="wrap" id="main" hidden>
+<section id="add"><h2>Add questions</h2>
+<div class="two"><label>Round <small>(pick one or type a new title)</small><input id="round" list="rounds" maxlength="100" autocomplete="off"><datalist id="rounds"></datalist></label>
+<label>Your name <small>(optional)</small><input id="author" maxlength="60" autocomplete="name"></label></div>
+<div class="row" style="margin-bottom:16px"><button type="button" class="plain" id="tab1" aria-pressed="true">One question</button><button type="button" class="plain" id="tab2" aria-pressed="false">Paste a list</button></div>
+<form id="one"><label>Question<textarea id="question" rows="3" required maxlength="600"></textarea></label>
+<label>Answer<input id="answer" required maxlength="400" autocomplete="off"></label>
+<details style="margin-bottom:14px"><summary>Multiple choice, picture or fun fact</summary>
+<label style="margin-top:10px">Options, one per line <small>(include the right answer)</small><textarea id="options" rows="4"></textarea></label>
+<label>Picture <small>(up to 5 MB)</small><input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+<label>Fun fact, shown with the answer<input id="note" maxlength="600" autocomplete="off"></label></details>
+<button>Add question</button></form>
+<form id="bulk" hidden><p>Leave an empty line between questions. Lines starting with a dash are options.</p>
+<label>Questions<textarea id="list" rows="11" required placeholder="Which planet has the most moons?&#10;A: Saturn&#10;&#10;What is the capital of Australia?&#10;- Sydney&#10;- Canberra&#10;- Melbourne&#10;A: Canberra&#10;Note: Chosen as a compromise between the other two"></textarea></label>
+<button>Add all questions</button></form><p id="msg" class="msg" role="status"></p></section>
+<section><h2>Your questions</h2><p class="meta">Only questions added from this browser are listed here. Nobody but the host sees them.</p><div id="mine"></div></section>
+<section><h2>Use Claude, ChatGPT or the API</h2>
+<p>Add this address as a custom connector (MCP server) in your assistant. It needs no login:</p><pre><code id="mcp"></code></pre>
+<p>Then ask, for example:</p><pre style="white-space:pre-wrap"><code id="prompt"></code></pre>
+<p>No connector? Ask your assistant for questions in the “Paste a list” format and paste them above.</p>
+<details><summary>REST API</summary><pre><code id="curl"></code></pre><p><a href="/docs">Full API reference</a></p></details></section></main>
+<script type="module">
+import {h, $, api, say, readImage, lines, parseBulk, questionEditor} from '/static/lib.js';
+const code = decodeURIComponent(location.pathname.split('/').pop()).toLowerCase(), store = 'quiz-' + code;
+const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+let mine = [], open = true;
+try { mine = JSON.parse(get(store)) || []; } catch {}
+const keep = () => { put(store, JSON.stringify(mine)); draw(); };
+const head = q => ({'X-Edit-Key': q.edit_key});
+
+async function load() {
+  const quiz = await api('GET', '/api/quiz/' + encodeURIComponent(code));
+  open = quiz.open;
+  document.title = $('title').textContent = quiz.title;
+  const n = quiz.rounds.reduce((s, r) => s + r.questions, 0);
+  $('sub').textContent = open ? `${n} questions in ${quiz.rounds.length} rounds so far` : 'This quiz is closed for new questions. See you at the bar.';
+  $('rounds').replaceChildren(...quiz.rounds.map(r => h('option', {value: r.title}, `${r.questions} questions`)));
+  $('add').hidden = !open;
+  $('main').hidden = false;
+  draw();
+}
+function draw() {
+  $('mine').replaceChildren(...(mine.length ? mine.map(card) : [h('p', {}, 'None yet.')]));
+}
+function card(q) {
+  const box = h('div', {class: 'q'}, h('p', {class: 'meta'}, q.round), h('p', {}, h('strong', {}, q.question)), h('p', {}, 'Answer: ' + q.answer),
+    q.image && h('img', {src: q.image, alt: ''}),
+    open && h('div', {class: 'row'},
+      h('button', {class: 'plain', onclick: () => box.replaceChildren(questionEditor(q, async patch => {
+        Object.assign(q, await api('PATCH', '/api/questions/' + q.id, patch, head(q))); keep();
+      }, draw))}, 'Edit'),
+      h('button', {class: 'danger', onclick: async () => {
+        if (!confirm('Delete this question?')) return;
+        try { await api('DELETE', '/api/questions/' + q.id, undefined, head(q)); }
+        catch (e) { if (e.status !== 404) return say($('msg'), e.message, true); }
+        mine = mine.filter(x => x !== q); keep(); load();
+      }}, 'Delete')));
+  return box;
+}
+async function submit(form, make) {
+  const button = form.querySelector('button'), round = $('round').value.trim();
+  if (!round) { say($('msg'), 'Choose or type a round first', true); return $('round').focus(); }
+  button.disabled = true;
+  try {
+    const questions = await make();
+    const res = await api('POST', `/api/quiz/${encodeURIComponent(code)}/questions`, {round, author: $('author').value, questions});
+    res.added.forEach((a, i) => { const {image_base64, ...q} = questions[i]; mine.unshift({...q, ...a, round: res.round}); });
+    form.reset(); keep(); await load();
+    say($('msg'), `Added ${res.added.length === 1 ? 'your question' : res.added.length + ' questions'} to ${res.round}`);
+  } catch (e) { say($('msg'), e.message, true); }
+  button.disabled = false;
+}
+$('one').onsubmit = e => { e.preventDefault(); submit(e.target, async () => [{question: $('question').value, answer: $('answer').value,
+  options: lines($('options').value), note: $('note').value, image_base64: await readImage($('image').files[0])}]); };
+$('bulk').onsubmit = e => { e.preventDefault(); submit(e.target, async () => parseBulk($('list').value)); };
+const tab = bulk => { $('bulk').hidden = !bulk; $('one').hidden = bulk; $('tab1').ariaPressed = !bulk; $('tab2').ariaPressed = bulk;
+  $('tab1').style.background = bulk ? '' : '#bfd9d5'; $('tab2').style.background = bulk ? '#bfd9d5' : ''; };
+$('tab1').onclick = () => tab(false); $('tab2').onclick = () => tab(true); tab(false);
+$('author').value = get('quiz-author') || ''; $('author').onchange = e => put('quiz-author', e.target.value);
+$('mcp').textContent = location.origin + '/mcp';
+$('prompt').textContent = `Write 10 pub quiz questions about 90s films, from easy to hard. Show them to me first, then add them to the round "90s films" of the quiz with code ${code}.`;
+$('curl').textContent = `curl ${location.origin}/api/quiz/${code}/questions \\\n  -H 'Content-Type: application/json' \\\n  -d '{"round": "Space", "author": "Sam", "questions": [\n        {"question": "Which planet has the most moons?", "answer": "Saturn"},\n        {"question": "Closest planet to the sun?", "answer": "Mercury",\n         "options": ["Venus", "Mercury", "Mars"]}]}'`;
+load().catch(e => { $('title').textContent = e.status === 404 ? 'No quiz has this code' : 'Could not load the quiz'; $('sub').replaceChildren(h('a', {href: '/'}, 'Try another code')); });
+</script></body></html>
