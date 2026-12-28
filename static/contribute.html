@@ -85,11 +85,19 @@ function help() {
     ['Klik op Vraag toevoegen', ' en vul de vraag en het antwoord in. Een afbeelding of muzieknummer kan erbij.'],
     ['Met Presenteren', ' zie je je vragen zoals ze op de avond op het scherm komen.'],
   ];
+  const mcp = location.origin + '/mcp', link = (href, text) => h('a', {href, target: '_blank', rel: 'noopener'}, text);
+  const claude = 'https://claude.ai/customize/connectors?' + new URLSearchParams({modal: 'add-custom-connector', connectorName: 'Pubquiz', connectorUrl: mcp});
   const d = h('dialog', {class: 'small'},
     h('h2', {}, `Welkom, ${quiz.writer}!`), h('p', {}, `Hier maak je jouw ronde voor ${quiz.quiz}.`),
     h('ol', {class: 'steps'}, steps.map(([b, t]) => h('li', {}, h('strong', {}, b), t))),
     h('p', {class: 'meta'}, 'Alleen jij en de quizmaster zien je vragen. Bewaar deze link: daarmee kom je altijd terug, ook op een ander apparaat. Deel hem niet met anderen.'),
-    h('form', {method: 'dialog'}, h('button', {}, 'Aan de slag')));
+    h('form', {method: 'dialog'}, h('button', {}, 'Aan de slag')),
+    h('div', {class: 'meta', style: 'margin:16px 0 0;overflow-wrap:anywhere'},
+      'Liever vragen maken in een chat? Voeg Pubquiz toe en geef de chat je persoonlijke link.',
+      h('ul', {class: 'steps', style: 'margin:8px 0 0'},
+        h('li', {}, link(claude, 'Toevoegen aan Claude')),
+        h('li', {}, link('https://chatgpt.com/plugins', 'Toevoegen aan ChatGPT'), ': klik op Toevoegen > Aangepaste MCP-server, vul bij Verbinding ',
+          h('strong', {}, mcp), ' in en kies Geen authenticatie.'))));
   d.addEventListener('close', () => { d.remove(); try { localStorage.setItem(seen, '1'); } catch {} });
   document.body.append(d); d.showModal();
 }
