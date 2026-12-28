@@ -1,33 +1,90 @@
 @font-face{font-family:Slab;src:url(/static/slab.woff2) format("woff2");font-display:swap}
-/* Pub tiles, a pint and a red dartboard ring */
-:root{--tile:#0c4742;--deep:#07322f;--beer:#f4ae2c;--red:#c8321f;--ink:#12211f;--paper:#fff;--line:#cfdad8;--soft:#eef4f3}
+/* A pub on New Year's Eve: bottle-green tiles and brass fittings, champagne for answers, ember red only for deleting */
+:root{--bottle:#0c4742;--deep:#07322f;--midnight:#0a2230;--brass:#c9a13b;--champagne:#f4e6bf;--ember:#c8321f;
+  --ink:#12211f;--paper:#fff;--line:#cfdad8;--soft:#eef4f3;--muted:#4b5f5c}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--soft);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 h1,h2{font-family:Slab,Rockwell,Georgia,serif;font-weight:400;line-height:1.1;margin:0}
-h1{font-size:clamp(30px,6vw,46px)}h2{font-size:24px}h3{font-size:18px;margin:0}
+h1{font-size:clamp(30px,6vw,44px)}h2{font-size:24px}h3{font-size:18px;margin:0}
 p{margin:0 0 12px;max-width:68ch}
-header{background:var(--tile);color:#fff;padding:32px 0 36px;border-bottom:8px solid var(--beer)}
-header p{margin:10px 0 0}header a{color:#fff}
+a{color:var(--bottle);text-underline-offset:.15em}
+header{background:var(--bottle);color:#fff;padding:30px 0 28px;border-bottom:3px solid var(--brass)}
+header p{margin:8px 0 0;color:#d5e4e1}header a{color:#fff}
 .wrap{width:min(860px,100% - 32px);margin-inline:auto}
-main{padding:28px 0 64px;display:grid;gap:24px}
+main{padding:28px 0 64px;display:grid;gap:20px}
 section{background:var(--paper);border-radius:10px;padding:22px}
 section>h2{margin-bottom:14px}
 label{display:block;font-weight:600;margin:0 0 14px}
-label small{font-weight:400;color:#4b5f5c}
+label small{font-weight:400;color:var(--muted)}
 input,textarea,select{display:block;width:100%;margin-top:4px;padding:10px 12px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1px solid #8fa3a0;border-radius:6px;min-height:44px}
 textarea{resize:vertical}
-button,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 18px;font:inherit;font-weight:700;border:0;border-radius:6px;background:var(--beer);color:#241700;cursor:pointer;text-decoration:none}
-button.plain{background:var(--soft);color:var(--ink);font-weight:600;padding:8px 12px}
-button.danger{background:none;color:var(--red);font-weight:600;padding:8px 10px}
+/* One brass button per screen for the main action; outlined for the second; quiet text buttons for the rest */
+button,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 18px;font:inherit;font-weight:700;border:0;border-radius:6px;background:var(--brass);color:#1f1600;cursor:pointer;text-decoration:none}
+button:hover:not(:disabled),.btn:hover{background:#d6b04c}
+button.second,.btn.second{background:none;color:var(--bottle);box-shadow:inset 0 0 0 2px var(--bottle)}
+button.second:hover:not(:disabled),.btn.second:hover{background:var(--soft)}
+button.plain{background:none;color:var(--ink);font-weight:600;padding:8px 12px}
+button.plain:hover:not(:disabled){background:var(--soft)}
+button.danger{background:none;color:var(--ember);font-weight:600;padding:8px 10px}
+button.danger:hover:not(:disabled){background:#fbeae7}
 button:disabled{opacity:.4;cursor:default}
-:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+:focus-visible{outline:3px solid var(--bottle);outline-offset:2px}
+header :focus-visible,.spine :focus-visible{outline-color:var(--brass)}
+.tabs button[aria-pressed=true]{background:var(--champagne);color:#1f1600}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row>input,.row>label{flex:1 1 200px;margin:0}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:0 16px}
 .q{border-top:1px solid var(--line);padding:14px 0}.q p{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .q img{max-height:110px;max-width:100%;border-radius:4px;display:block;margin:8px 0}
-.meta{color:#4b5f5c;font-size:14px}
+.meta{color:var(--muted);font-size:14px}
 pre{overflow-x:auto;background:var(--deep);color:#e9f5f3;padding:14px;border-radius:6px;font-size:14px}
 code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
-.msg{font-weight:600;margin:12px 0 0}.msg.bad{color:var(--red)}
+.msg{font-weight:600;margin:12px 0 0}.msg.bad{color:var(--ember)}
 summary{cursor:pointer;font-weight:700;min-height:32px}
+dialog{border:0;border-radius:10px;padding:22px;width:min(640px,100% - 32px);max-height:calc(100% - 32px);color:inherit}
+dialog::backdrop{background:rgb(10 34 48/.7)}
+/* Question cards: a green spine with the play order, then the question, what it uses, and its actions */
+.cards{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.cards .empty{padding:18px;border:1px dashed #8fa3a0;border-radius:8px;color:var(--muted)}
+.qcard{display:grid;grid-template-columns:auto 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.qcard .spine,.roundhead .num{background:var(--bottle);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 12px;min-width:52px}
+.qcard .num{font-family:Slab,Rockwell,Georgia,serif;font-size:24px;line-height:1;color:var(--brass);min-width:1.1em;text-align:center;font-variant-numeric:tabular-nums}
+.qcard .moves{display:flex;flex-direction:column}
+.qcard .spine button{background:none;color:#fff;width:32px;min-height:24px;padding:0;font-size:12px;border-radius:4px}
+.qcard .spine button:hover:not(:disabled){background:rgb(255 255 255/.14)}
+.qcard .spine button:disabled{opacity:.25}
+.qcard .face{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 10px 10px 16px;min-width:0}
+.qcard .body{flex:1 1 240px}.qcard .body .meta{margin:4px 0 0}
+.qcard .text{margin:0;font-size:17px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;max-width:62ch}
+.qcard .icons{display:flex;gap:6px;color:var(--bottle)}
+.qcard .icons svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.qcard .acts{display:flex;align-items:center;gap:2px;margin-left:auto}
+.qcard .acts button{min-height:40px;background:none}
+.qcard a.text{flex:1 1 240px;font-weight:700;color:var(--ink);text-decoration:none}.qcard a.text:hover{text-decoration:underline}
+.qcard .moveto{width:auto;margin:0 6px 0 0;max-width:180px;min-height:40px;padding:6px 8px}
+/* Host page: each round opens with its number on a green tile, as the spines do */
+.roundhead{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+.roundhead .title{flex:1 1 220px;overflow-wrap:anywhere}.roundhead .title .meta{margin:2px 0 0}
+.roundhead .num{font-family:Slab,Rockwell,Georgia,serif;font-size:24px;line-height:1;color:var(--brass);border-radius:6px;min-width:44px;height:44px;display:grid;place-items:center;padding:0 8px;font-variant-numeric:tabular-nums}
+/* picture and music in the question pop-up: a button to add, or a row showing what is attached */
+.media{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}
+.media>button{gap:8px}
+.media svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.attached{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;width:100%;padding:8px 8px 8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--bottle)}
+.attached img{width:44px;height:44px;object-fit:cover;border-radius:4px}
+.attached .what{flex:1 1 140px;display:flex;flex-direction:column;color:var(--ink);overflow-wrap:anywhere}
+.attached .what small{color:var(--muted)}
+dialog .ask{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 18px}
+button.warn{background:var(--ember);color:#fff}button.warn:hover:not(:disabled){background:#b02a19}
+button.onnight{color:#fff;box-shadow:inset 0 0 0 1.5px rgb(255 255 255/.6);min-height:28px;padding:2px 12px;margin-left:6px;vertical-align:baseline;font-size:.9em}
+button.onnight:hover:not(:disabled){background:rgb(255 255 255/.12)}
+dialog .steps{padding-left:1.4em;margin:0 0 16px}dialog .steps li{margin:0 0 8px}
+dialog.small{width:min(480px,100% - 32px)}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:160px;margin:0 0 16px;padding:20px;
+  border:2px dashed var(--line);border-radius:10px;background:var(--soft);text-align:center;cursor:pointer;color:var(--ink)}
+.drop:hover,.drop.over{border-color:var(--bottle);background:#e2ecea}
+.drop:focus-within{outline:3px solid var(--brass);outline-offset:2px}
+.drop .hint{font-weight:600}.drop small{font-weight:400;color:var(--muted)}
+.drop .preview{max-width:100%;max-height:200px;border-radius:6px}
+.hide{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.checkrow{display:flex;align-items:center;gap:8px;font-weight:400}.check{width:auto;min-height:0;margin:0}
