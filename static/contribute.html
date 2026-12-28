@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Quizvragen schrijven</title><link rel="stylesheet" href="/static/style.css"></head><body>
-<header><div class="wrap"><h1 id="title">Quiz laden…</h1><p><span id="sub"></span> <button type="button" class="second onnight" id="helpbtn" hidden>Help</button></p></div></header>
+<header><div class="wrap"><h1 id="title">Quiz laden…</h1><p id="about" hidden></p><p><span id="sub"></span> <button type="button" class="second onnight" id="helpbtn" hidden>Help</button></p></div></header>
 <main class="wrap" id="main" hidden>
 <section id="list"><h2>Je rondes</h2><p class="meta" id="listhint"></p><ol id="rounds" class="cards"></ol>
 <form id="newround" class="row" style="margin-top:16px"><label>Nieuwe ronde<input id="newtitle" maxlength="100" required autocomplete="off" placeholder="Titel van de ronde"></label><button style="align-self:end">Ronde toevoegen</button></form></section>
@@ -17,6 +17,7 @@ let quiz = null, current = null;  // current: the open round, {id, title, questi
 async function load() {
   quiz = await api('GET', base);
   document.title = $('title').textContent = quiz.quiz;
+  $('about').textContent = quiz.description; $('about').hidden = !quiz.description;
   $('sub').textContent = `Ingelogd als ${quiz.writer}. ` + (quiz.open ? 'Alleen jij en de quizmaster zien je rondes.' : 'Deze quiz is gesloten voor wijzigingen. Tot aan de bar!');
   $('main').hidden = false;
   if (current) current = quiz.rounds.find(r => r.id === current.id) || null;

@@ -14,7 +14,7 @@ export const $ = id => document.getElementById(id);
 // The server checks input in English; this says the same in Dutch, e.g. "Vraag 2, Antwoord: mag niet leeg zijn"
 const FIELDS = {question: 'Vraag', answer: 'Antwoord', note: 'Weetje', options: 'Keuzes', image_base64: 'Afbeelding',
   spotify: 'Spotify-nummer', spotify_start: 'Afspelen vanaf', spotify_end: 'Afspelen tot', round: 'Ronde',
-  title: 'Titel', name: 'Naam', key: 'Sleutel', questions: 'Vragen', ids: 'Volgorde'};
+  title: 'Titel', description: 'Omschrijving', name: 'Naam', key: 'Sleutel', questions: 'Vragen', ids: 'Volgorde'};
 function invalid(e) {
   const where = e.loc.slice(1).map((k, i, all) => typeof k === 'number' ? (all[i - 1] === 'questions' ? `${k + 1}` : '') : FIELDS[k] || k)
     .filter(Boolean).join(' ').replace(/^Vragen (\d+)/, 'Vraag $1,'), c = e.ctx || {};

@@ -2,7 +2,7 @@
 <header><div class="wrap"><h1 id="title">Quizmaster</h1><p id="sub"></p></div></header>
 <main class="wrap" id="main"></main>
 <script type="module">
-import {h, $, api, say, ask, sure, tell, questionDialog, questionCard} from '/static/lib.js';
+import {h, $, api, say, ask, sure, tell, readImage, questionDialog, questionCard} from '/static/lib.js';
 const main = $('main');
 let quiz = null;
 const btn = (text, onclick, cls = 'plain', more = {}) => h('button', {type: 'button', class: cls, onclick: run(onclick), ...more}, text);
@@ -37,9 +37,42 @@ function draw() {
     h('section', {}, h('h2', {}, 'Quiz'),
       h('div', {class: 'row'}, btn(quiz.open ? 'Sluiten voor nieuwe vragen' : 'Weer openen voor nieuwe vragen', async () => { await api('PATCH', base, {open: !quiz.open}); await reload(); }),
         btn('Quiz hernoemen', async () => { const title = await ask('Titel van de quiz', quiz.title); if (title) { await api('PATCH', base, {title}); await reload(); } }),
+        btn('Omschrijving en afbeelding', () => shareDialog(base)),
         btn('Quiz verwijderen', async () => { if (await sure(`“${quiz.title}” met alle vragen verwijderen? Dit kan niet ongedaan worden gemaakt.`)) { await api('DELETE', base); location.hash = ''; } }, 'danger'))),
     ...quiz.rounds.map((r, i) => round(r, i, base)),
     h('section', {}, form('Nieuwe ronde van jezelf', 'Ronde toevoegen', async title => { await api('POST', base + '/rounds', {title}); await reload(); })));
+}
+// chat apps skip large pictures in link previews, so make it at most 1200 pixels wide or high, as JPEG
+async function shrink(file) {
+  let pic;
+  try { pic = await createImageBitmap(file); } catch { throw new Error('Dit is geen afbeelding. Gebruik een JPG, PNG, GIF of WebP.'); }
+  const scale = Math.min(1, 1200 / Math.max(pic.width, pic.height));
+  const c = h('canvas', {width: Math.max(1, Math.round(pic.width * scale)), height: Math.max(1, Math.round(pic.height * scale))}), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(pic, 0, 0, c.width, c.height);
+  return readImage(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .82)));
+}
+// the description and picture that chat apps show with a writer's link
+function shareDialog(base) {
+  const text = h('input', {maxLength: 200, value: quiz.description, autocomplete: 'off', placeholder: 'De leukste nieuwjaarsquiz ooit!'});
+  const file = h('input', {type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp'});
+  const drop = h('input', {type: 'checkbox', class: 'check'}), msg = h('p', {class: 'msg', role: 'status'});
+  const save = h('button', {type: 'submit'}, 'Opslaan');
+  const d = h('dialog', {class: 'small'}, h('h2', {}, 'Omschrijving en afbeelding'),
+    h('p', {class: 'meta', style: 'margin-top:8px'}, 'Deze zie je bij de link als je die deelt, bijvoorbeeld in WhatsApp. De omschrijving staat ook boven aan de pagina van de schrijvers.'),
+    h('form', {onsubmit: async e => { e.preventDefault(); save.disabled = true;
+      try {
+        const p = {description: text.value};
+        if (file.files[0]) p.image_base64 = await shrink(file.files[0]); else if (drop.checked) p.image_base64 = '';
+        await api('PATCH', base, p); d.close(); await reload();
+      } catch (err) { if (err.status === 401) { d.close(); login(); } else say(msg, err.message, true); }
+      save.disabled = false; }},
+      h('label', {}, 'Omschrijving', text),
+      quiz.image && h('img', {src: quiz.image, alt: 'Huidige afbeelding', style: 'display:block;max-width:100%;max-height:200px;border-radius:6px;margin:0 0 14px'}),
+      h('label', {}, quiz.image ? 'Andere afbeelding ' : 'Afbeelding ', h('small', {}, '(optioneel, liefst liggend)'), file),
+      quiz.image && h('label', {class: 'checkrow'}, drop, 'Afbeelding verwijderen'),
+      h('div', {class: 'row'}, save, h('button', {type: 'button', class: 'plain', onclick: () => d.close()}, 'Annuleren')), msg));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d); d.showModal();
 }
 const writerLink = w => `${location.origin}/w/${w.token}`;
 function writers(base) {

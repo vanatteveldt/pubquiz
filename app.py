@@ -3,6 +3,7 @@ import base64
 import binascii
 import contextlib
 import hmac
+import html
 import json
 import os
 import re
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
@@ -35,7 +36,7 @@ CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quizzes(
   id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, title TEXT NOT NULL,
-  open INTEGER NOT NULL DEFAULT 1);
+  open INTEGER NOT NULL DEFAULT 1, description TEXT NOT NULL DEFAULT '', image TEXT);
 CREATE TABLE IF NOT EXISTS rounds(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, pos INTEGER NOT NULL,
   writer_id INTEGER REFERENCES writers(id) ON DELETE SET NULL,  -- NULL: the host's round
@@ -67,6 +68,10 @@ def db():
 with db() as _con:
     _con.execute("PRAGMA journal_mode=WAL")
     _con.executescript(SCHEMA)
+    _have = {r["name"] for r in _con.execute("PRAGMA table_info(quizzes)")}
+    for _col, _type in [("description", "TEXT NOT NULL DEFAULT ''"), ("image", "TEXT")]:
+        if _col not in _have:  # databases made before quizzes had a share preview
+            _con.execute(f"ALTER TABLE quizzes ADD COLUMN {_col} {_type}")
     _have = {r["name"] for r in _con.execute("PRAGMA table_info(questions)")}
     for _col, _type in [("spotify", "TEXT"), ("spotify_start", "INTEGER NOT NULL DEFAULT 0"),
                         ("spotify_end", "INTEGER")]:
@@ -156,6 +161,8 @@ class Title(BaseModel):
 class QuizPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=100)
     open: bool | None = None
+    description: str | None = Field(default=None, max_length=200, description="Shown to writers and when their link is shared")
+    image_base64: str | None = Field(default=None, description="Picture shown when a link is shared; an empty string removes it")
 
 
 class Order(BaseModel):
@@ -214,7 +221,7 @@ def find_writer(con, link: str):
     """A writer's personal link, or just its token, gives the writer and their quiz."""
     match = TOKEN.fullmatch(link.strip())
     writer = match and con.execute(
-        "SELECT w.*, z.title AS quiz_title, z.open FROM writers w JOIN quizzes z ON z.id=w.quiz_id "
+        "SELECT w.*, z.title AS quiz_title, z.open, z.description, z.image FROM writers w JOIN quizzes z ON z.id=w.quiz_id "
         "WHERE w.token=?", (match[1],)).fetchone()
     if not writer:
         raise HTTPException(404, "Deze schrijverslink werkt niet (meer). Vraag de quizmaster om je link.")
@@ -243,7 +250,7 @@ def writer_view(link: str) -> dict:
     with db() as con:
         w = find_writer(con, link)
         rounds = con.execute("SELECT * FROM rounds WHERE writer_id=? ORDER BY pos, id", (w["id"],)).fetchall()
-        return {"quiz": w["quiz_title"], "writer": w["name"], "open": bool(w["open"]),
+        return {"quiz": w["quiz_title"], "description": w["description"], "writer": w["name"], "open": bool(w["open"]),
                 "rounds": [{"id": r["id"], "title": r["title"], "questions": round_questions(con, r["id"])}
                            for r in rounds]}
 
@@ -622,21 +629,38 @@ def full_quiz(quiz_id: int):
                 "SELECT * FROM questions WHERE round_id=? ORDER BY pos, id", (r["id"],))]}
             for r in con.execute("SELECT r.*, w.name AS writer FROM rounds r LEFT JOIN writers w ON w.id=r.writer_id "
                                  "WHERE r.quiz_id=? ORDER BY r.pos, r.id", (quiz_id,)).fetchall()]
-        return dict(quiz) | {"open": bool(quiz["open"]), "rounds": rounds, "writers": writers}
+        return dict(quiz) | {"open": bool(quiz["open"]), "image": f"/images/{quiz['image']}" if quiz["image"] else None,
+                             "rounds": rounds, "writers": writers}
 
 
 @app.patch("/api/host/quizzes/{quiz_id}", status_code=204, dependencies=Host, tags=["host"])
 def edit_quiz(quiz_id: int, body: QuizPatch):
-    with db() as con:
-        con.execute("UPDATE quizzes SET title=COALESCE(?,title), open=COALESCE(?,open) WHERE id=?",
-                    (body.title, body.open, quiz_id))
+    new_image, old_image = None, None
+    description = None if body.description is None else body.description.strip()
+    try:
+        with db() as con:
+            quiz = con.execute("SELECT image FROM quizzes WHERE id=?", (quiz_id,)).fetchone()
+            if not quiz:
+                raise HTTPException(404, "Deze quiz bestaat niet")
+            con.execute("UPDATE quizzes SET title=COALESCE(?,title), open=COALESCE(?,open), "
+                        "description=COALESCE(?,description) WHERE id=?",
+                        (body.title, body.open, description, quiz_id))
+            if body.image_base64 is not None:
+                new_image = save_image(body.image_base64) if body.image_base64 else None
+                old_image = quiz["image"]
+                con.execute("UPDATE quizzes SET image=? WHERE id=?", (new_image, quiz_id))
+    except BaseException:
+        drop_images([new_image])
+        raise
+    drop_images([old_image])
 
 
 @app.delete("/api/host/quizzes/{quiz_id}", status_code=204, dependencies=Host, tags=["host"])
 def delete_quiz(quiz_id: int):
     with db() as con:
         images = [r["image"] for r in con.execute(
-            "SELECT image FROM questions q JOIN rounds r ON r.id=q.round_id WHERE r.quiz_id=?", (quiz_id,))]
+            "SELECT image FROM questions q JOIN rounds r ON r.id=q.round_id WHERE r.quiz_id=? "
+            "UNION ALL SELECT image FROM quizzes WHERE id=?", (quiz_id, quiz_id))]
         con.execute("DELETE FROM quizzes WHERE id=?", (quiz_id,))
     drop_images(images)
 
@@ -743,8 +767,23 @@ def home_page():
 
 
 @app.get("/w/{token}", include_in_schema=False)
-def contribute_page(token: str):
-    return FileResponse(STATIC / "contribute.html")
+def contribute_page(token: str, request: Request):
+    """The writer page, with the quiz's title, description and picture for link previews in chats."""
+    page = (STATIC / "contribute.html").read_text(encoding="utf-8")
+    try:
+        with db() as con:
+            w = find_writer(con, token)
+    except HTTPException:
+        return HTMLResponse(page)  # the page itself says that the link does not work
+    tags = {"og:type": "website", "og:title": w["quiz_title"],
+            "og:description": w["description"] or "Schrijf je eigen ronde voor deze quiz."}
+    if w["image"]:  # previews need a full address; the proxy in front says whether it is https
+        scheme = "https" if request.headers.get("x-forwarded-proto") == "https" else request.url.scheme
+        tags["og:image"] = f"{scheme}://{request.url.netloc}/images/{w['image']}"
+    head = f"<title>{html.escape(w['quiz_title'])}</title>" + "".join(
+        f'<meta property="{k}" content="{html.escape(v)}">' for k, v in tags.items())
+    head += f'<meta name="twitter:card" content="{"summary_large_image" if w["image"] else "summary"}">'
+    return HTMLResponse(page.replace("<title>Quizvragen schrijven</title>", head, 1))
 
 
 @app.get("/w/{token}/present/{round_id}", include_in_schema=False)
